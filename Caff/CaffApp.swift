@@ -1,17 +1,16 @@
-//
-//  CaffApp.swift
-//  Caff
-//
-//  Created by wuyaoping on 2026/11/29.
-//
-
 import SwiftUI
 
 @main
 struct CaffApp: App {
+    @StateObject private var sessions = WakeSessions()
+
     var body: some Scene {
-        WindowGroup {
-            ContentView()
+        MenuBarExtra {
+            ContentView(sessions: sessions)
+        } label: {
+            Image(systemName: sessions.status.symbol)
+                .accessibilityLabel("Caff · \(sessions.status.title)")
         }
+        .menuBarExtraStyle(.window)
     }
 }
