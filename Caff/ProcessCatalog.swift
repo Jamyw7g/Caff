@@ -50,7 +50,10 @@ nonisolated struct ProcessEntry: Identifiable, Sendable {
     }
 
     func matches(_ query: String) -> Bool {
-        [name, executable, owner, String(id.pid)].contains { $0.localizedCaseInsensitiveContains(query) }
+        name.localizedCaseInsensitiveContains(query)
+            || (executable != name && executable.localizedCaseInsensitiveContains(query))
+            || owner.localizedCaseInsensitiveContains(query)
+            || String(id.pid).localizedCaseInsensitiveContains(query)
     }
 }
 
@@ -85,7 +88,7 @@ nonisolated struct ProcessTree: Sendable {
         }
         applications = sorted.filter { $0.activationPolicy == .regular }
         currentUserApplications = sorted.filter(\.isCurrentUserApplication)
-        let pids = Set(byPID.keys)
+        let pids = byPID.keys
         let isRoot: (ProcessEntry) -> Bool = { $0.parent == $0.id.pid || !pids.contains($0.parent) }
         roots = sorted.filter(isRoot)
         children = Dictionary(grouping: sorted.filter { !isRoot($0) }, by: \.parent)
@@ -147,6 +150,7 @@ nonisolated struct RunningAppInfo: Sendable {
 
 actor ProcessCatalog {
     private struct ExecutableInfo {
+        let executable: String
         let name: String
         let bundleURL: URL?
     }
@@ -155,24 +159,26 @@ actor ProcessCatalog {
     private var owners: [uid_t: String] = [:]
 
     func snapshot(apps: [pid_t: RunningAppInfo]) throws -> ProcessTree {
+        try Task.checkCancellation()
         let records = try processTable()
         var entries: [ProcessEntry] = []
-        var usedPaths = Set<String>()
+        entries.reserveCapacity(records.count)
+        var currentExecutables: [String: ExecutableInfo] = [:]
         var pathBuffer = [CChar](repeating: 0, count: Int(MAXPATHLEN) * 4)
-        for var record in records {
+        // Exited children can remain in the kernel table until their parent reaps them.
+        for var record in records where record.kp_proc.p_stat != SZOMB {
             try Task.checkCancellation()
             let id = ProcessIdentity(record)
             let app = apps[id.pid]
-            let path = proc_pidpath(id.pid, &pathBuffer, UInt32(pathBuffer.count)) > 0
-                ? String(cString: pathBuffer) : nil
             let executable: String
             var info: ExecutableInfo?
-            if let path {
-                usedPaths.insert(path)
-                let url = URL(fileURLWithPath: path)
-                executable = url.lastPathComponent
-                if executables[path] == nil { executables[path] = resolve(url) }
-                info = executables[path]
+            if proc_pidpath(id.pid, &pathBuffer, UInt32(pathBuffer.count)) > 0 {
+                let path = String(cString: pathBuffer)
+                let resolved = currentExecutables[path] ?? executables[path]
+                    ?? resolve(URL(fileURLWithPath: path, isDirectory: false))
+                currentExecutables[path] = resolved
+                executable = resolved.executable
+                info = resolved
             } else if proc_name(id.pid, &pathBuffer, UInt32(pathBuffer.count)) > 0 {
                 executable = String(cString: pathBuffer)
             } else {
@@ -188,7 +194,7 @@ actor ProcessCatalog {
                                         owner: owners[uid] ?? String(uid), ownerUID: uid,
                                         bundleURL: app?.bundleURL ?? info?.bundleURL, activationPolicy: app?.activationPolicy))
         }
-        executables = executables.filter { usedPaths.contains($0.key) }
+        executables = currentExecutables
         return ProcessTree(entries)
     }
 
@@ -221,6 +227,7 @@ actor ProcessCatalog {
     }
 
     private func resolve(_ executable: URL) -> ExecutableInfo {
+        let filename = executable.lastPathComponent
         var directory = executable.deletingLastPathComponent()
         while directory.path != "/" && !directory.path.isEmpty {
             if ["app", "appex", "xpc"].contains(directory.pathExtension.lowercased()) {
@@ -233,13 +240,13 @@ actor ProcessCatalog {
                                  finderName == directory.lastPathComponent ? nil : finderName,
                                  bundle.infoDictionary?["CFBundleName"] as? String]
                     if let name = names.compactMap({ $0 }).first(where: { !$0.isEmpty }) {
-                        return ExecutableInfo(name: name, bundleURL: directory)
+                        return ExecutableInfo(executable: filename, name: name, bundleURL: directory)
                     }
                 }
-                return ExecutableInfo(name: executable.lastPathComponent, bundleURL: directory)
+                return ExecutableInfo(executable: filename, name: filename, bundleURL: directory)
             }
             directory.deleteLastPathComponent()
         }
-        return ExecutableInfo(name: executable.lastPathComponent, bundleURL: nil)
+        return ExecutableInfo(executable: filename, name: filename, bundleURL: nil)
     }
 }

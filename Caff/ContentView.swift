@@ -1,9 +1,10 @@
 import AppKit
-import Combine
 import SwiftUI
 
 struct ContentView: View {
     @ObservedObject var sessions: WakeSessions
+    let presentation: PanelPresentation
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var catalog = ProcessCatalog()
     @State private var tree = ProcessTree()
     @State private var expanded = Set<ProcessTree.Row.ID>()
@@ -65,15 +66,17 @@ struct ContentView: View {
         .frame(width: 400)
         .fixedSize(horizontal: false, vertical: true)
         .modifier(PanelGlass())
-        .background {
-            PanelOpenObserver {
-                showingSessions = !sessions.active.isEmpty
-                selected = nil
-            }
-            .frame(width: 0, height: 0)
+        .scaleEffect(presentation.isExpanded || reduceMotion ? 1 : 0.10, anchor: presentation.anchor)
+        .offset(y: presentation.isExpanded || reduceMotion ? 0 : -16)
+        .opacity(presentation.isExpanded ? 1 : 0)
+        .onChange(of: presentation.isExpanded, initial: true) { _, isExpanded in
+            guard isExpanded else { return }
+            showingSessions = !sessions.active.isEmpty
+            selected = nil
         }
-        .task(id: refreshID) {
-            while !Task.isCancelled {
+        // The panel keeps its hosting view when hidden. Only poll while it is open.
+        .task(id: presentation.isExpanded ? refreshID : nil) {
+            while presentation.isExpanded && !Task.isCancelled {
                 do {
                     let fresh = try await catalog.snapshot(apps: RunningAppInfo.current())
                     try Task.checkCancellation()
@@ -97,7 +100,7 @@ struct ContentView: View {
                 tabButton("Sessions (\(sessions.active.count))", symbol: "cup.and.saucer", sessionsTab: true)
             }
             .padding(3)
-            .modifier(ToolbarCapsule())
+            .background(.primary.opacity(0.07), in: Capsule())
             .accessibilityElement(children: .contain)
             .accessibilityLabel("View")
         } else {
@@ -116,13 +119,14 @@ struct ContentView: View {
             Label(title, systemImage: symbol)
                 .labelStyle(.titleAndIcon)
                 .font(.body.weight(selected ? .semibold : .medium))
-                .foregroundStyle(.primary)
+                .foregroundStyle(selected ? .primary : .secondary)
                 .padding(.horizontal, 12)
                 .frame(minWidth: 94, minHeight: 28)
                 .background {
                     if selected {
-                        Capsule().fill(.primary.opacity(0.13))
-                            .overlay { Capsule().strokeBorder(.primary.opacity(0.22), lineWidth: 1) }
+                        Capsule()
+                            .fill(Color(nsColor: .controlBackgroundColor))
+                            .shadow(color: .black.opacity(0.12), radius: 1.5, y: 1)
                     }
                 }
                 .contentShape(Capsule())
@@ -246,31 +250,6 @@ struct ContentView: View {
     }
 }
 
-private struct PanelOpenObserver: NSViewRepresentable {
-    let onOpen: () -> Void
-
-    func makeNSView(context: Context) -> ObserverView { ObserverView() }
-
-    func updateNSView(_ view: ObserverView, context: Context) {
-        view.onOpen = onOpen
-    }
-
-    final class ObserverView: NSView {
-        var onOpen: (() -> Void)?
-        private var observation: AnyCancellable?
-
-        override func viewDidMoveToWindow() {
-            super.viewDidMoveToWindow()
-            // MenuBarExtra can order the same window out and back in with its view still attached.
-            observation = window?.publisher(for: \.isVisible, options: [.initial, .new])
-                .removeDuplicates()
-                .filter { $0 }
-                .receive(on: DispatchQueue.main)
-                .sink { [weak self] _ in self?.onOpen?() }
-        }
-    }
-}
-
 extension ScrollView {
     func fittedPanelHeight(limit: CGFloat = 360) -> some View {
         scrollBounceBehavior(.basedOnSize)
@@ -284,21 +263,20 @@ private struct PanelGlass: ViewModifier {
 
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
-        if #available(macOS 26.0, *) {
-            content
-                .background {
-                    ZStack {
-                        DesktopBackdrop().opacity(reduceTransparency ? 1 : 0.25)
-                        Color.clear.glassEffect(.clear, in: shape)
+        content.background {
+            ZStack {
+                if reduceTransparency {
+                    Color(nsColor: .windowBackgroundColor)
+                } else {
+                    DesktopBackdrop()
+                    if #available(macOS 26.0, *) {
+                        Color.clear.glassEffect(.regular, in: shape)
                     }
-                    .clipShape(shape)
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
                 }
-                .containerBackground(.clear, for: .window)
-                .presentationBackground(.clear)
-        } else {
-            content.background(.regularMaterial, in: shape)
+            }
+            .clipShape(shape)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
         }
     }
 }
@@ -307,7 +285,7 @@ private struct DesktopBackdrop: NSViewRepresentable {
     func makeNSView(context: Context) -> NSVisualEffectView {
         let view = NSVisualEffectView()
         view.blendingMode = .behindWindow
-        view.material = .underWindowBackground
+        view.material = .popover
         view.state = .active
         return view
     }
