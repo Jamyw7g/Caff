@@ -156,7 +156,8 @@ struct ContentView: View {
         return Button { withAnimation(pageAnimation) { showingSessions = sessionsTab } } label: {
             Label(title, systemImage: symbol)
                 .labelStyle(.titleAndIcon)
-                .font(.body.weight(selected ? .semibold : .medium))
+                // Keep the centered picker the same width when selection changes.
+                .font(.body.weight(.semibold))
                 .foregroundStyle(selected ? .primary : .secondary)
                 .padding(.horizontal, 12)
                 .frame(minWidth: 94, minHeight: 28)

@@ -96,8 +96,13 @@ private final class MenuPanel: NSPanel {
         let bounds = screen.visibleFrame.insetBy(dx: 6, dy: 0)
         let x = min(max(icon.midX - size.width / 2, bounds.minX), bounds.maxX - size.width)
         let origin = NSPoint(x: x.rounded(), y: icon.minY - 4 - size.height)
-        let target = NSRect(origin: origin, size: size)
-        if frame != target { setFrame(target, display: false) }
+        let target = NSRect(origin: origin, size: size).integral
+        if frame != target {
+            // AppKit moves the window's bottom edge before resizing its content view.
+            // Match the host first so SwiftUI never lays out against the previous height.
+            contentView?.setFrameSize(target.size)
+            setFrame(target, display: false)
+        }
         // At the edge of a display the icon can be off-center above the panel.
         let fraction = (icon.midX - frame.minX) / frame.width
         presentation.anchor = UnitPoint(x: min(max(fraction, 0), 1), y: 0)
