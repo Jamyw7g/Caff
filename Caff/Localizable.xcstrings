@@ -124,12 +124,12 @@
         }
       }
     },
-    "Enter a positive number of seconds." : {
+    "Enter a whole number of minutes from 1 to %lld." : {
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "请输入有效的正整数秒数。"
+            "value" : "请输入 1 到 %lld 之间的整数分钟数。"
           }
         }
       }
@@ -210,6 +210,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "macOS 无法启用 %@（%@）。"
+          }
+        }
+      }
+    },
+    "minutes" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "分钟"
+          }
+        }
+      }
+    },
+    "Minutes" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "分钟数"
           }
         }
       }
@@ -340,26 +360,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "搜索结果"
-          }
-        }
-      }
-    },
-    "seconds" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "秒"
-          }
-        }
-      }
-    },
-    "Seconds" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "秒数"
           }
         }
       }

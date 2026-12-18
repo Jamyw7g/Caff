@@ -15,6 +15,13 @@ struct ContentView: View {
     @State private var loading = true
     @State private var loadError: String?
     @State private var refreshID = 0
+    @State private var contentHeight: CGFloat = 0
+    @State private var reservedHeight: CGFloat = 0
+    @State private var resizeID = 0
+
+    private var pageAnimation: Animation? {
+        reduceMotion ? nil : .easeInOut(duration: 0.20)
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -32,40 +39,33 @@ struct ContentView: View {
             .padding(.vertical, 12)
 
             Divider()
-            if let selected {
-                SessionEditor(process: selected, sessions: sessions,
-                              hasExited: !loading && loadError == nil && tree.byPID[selected.id.pid]?.id != selected.id,
-                              goBack: { self.selected = nil })
-                    .id(selected.id)
-            } else {
-                viewPicker
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 10)
-
-                if showingSessions {
-                    sessionList
+            ZStack(alignment: .top) {
+                if let selected {
+                    SessionEditor(process: selected, sessions: sessions,
+                                  hasExited: !loading && loadError == nil && tree.byPID[selected.id.pid]?.id != selected.id,
+                                  goBack: { select(nil) })
+                        .id(selected.id)
+                        .transition(.opacity)
                 } else {
-                    processBrowser
+                    VStack(spacing: 0) {
+                        viewPicker
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 10)
+                        ZStack(alignment: .top) {
+                            if showingSessions {
+                                sessionList.transition(.opacity)
+                            } else {
+                                processBrowser.transition(.opacity)
+                            }
+                        }
+                    }
+                    .transition(.opacity)
                 }
             }
-            Divider()
-            HStack {
-                if !loading && loadError == nil {
-                    Text("\(tree.byPID.count) processes").monospacedDigit()
-                }
-                Spacer()
-                Button("Quit Caff") { NSApp.terminate(nil) }
-                    .buttonStyle(.link)
-                    .keyboardShortcut("q")
-            }
-            .font(.caption)
-            .foregroundStyle(.secondary)
-            .padding(.horizontal, 16)
-            .frame(height: 33)
         }
-        .frame(width: 400)
         .fixedSize(horizontal: false, vertical: true)
-        .modifier(PanelGlass())
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { resize(to: $0) }
+        .modifier(PanelSurface(height: contentHeight, reservedHeight: reservedHeight, footer: footer))
         .scaleEffect(presentation.isExpanded || reduceMotion ? 1 : 0.10, anchor: presentation.anchor)
         .offset(y: presentation.isExpanded || reduceMotion ? 0 : -16)
         .opacity(presentation.isExpanded ? 1 : 0)
@@ -93,6 +93,44 @@ struct ContentView: View {
         }
     }
 
+    private var footer: some View {
+        HStack {
+            if !loading && loadError == nil {
+                Text("\(tree.byPID.count) processes").monospacedDigit()
+            }
+            Spacer()
+            Button("Quit Caff") { NSApp.terminate(nil) }
+                .buttonStyle(.link)
+                .keyboardShortcut("q")
+        }
+        .font(.caption)
+        .foregroundStyle(.secondary)
+        .padding(.horizontal, 16)
+        .frame(height: 33)
+    }
+
+    private func resize(to height: CGFloat) {
+        guard height > 0, height != contentHeight else { return }
+        resizeID += 1
+        guard contentHeight > 0, presentation.isExpanded, let pageAnimation else {
+            contentHeight = height
+            reservedHeight = height
+            return
+        }
+        // Grow the backing window before stretching, shrink it only after the content settles.
+        reservedHeight = max(reservedHeight, height)
+        withAnimation(pageAnimation, completionCriteria: .removed) {
+            contentHeight = height
+        } completion: { [resizeID] in
+            guard self.resizeID == resizeID else { return }
+            reservedHeight = height
+        }
+    }
+
+    private func select(_ process: ProcessEntry?) {
+        withAnimation(pageAnimation) { selected = process }
+    }
+
     @ViewBuilder private var viewPicker: some View {
         if #available(macOS 26.0, *) {
             HStack(spacing: 2) {
@@ -104,7 +142,7 @@ struct ContentView: View {
             .accessibilityElement(children: .contain)
             .accessibilityLabel("View")
         } else {
-            Picker("View", selection: $showingSessions) {
+            Picker("View", selection: $showingSessions.animation(pageAnimation)) {
                 Text("Processes").tag(false)
                 Text("Sessions (\(sessions.active.count))").tag(true)
             }
@@ -115,7 +153,7 @@ struct ContentView: View {
 
     private func tabButton(_ title: LocalizedStringKey, symbol: String, sessionsTab: Bool) -> some View {
         let selected = showingSessions == sessionsTab
-        return Button { showingSessions = sessionsTab } label: {
+        return Button { withAnimation(pageAnimation) { showingSessions = sessionsTab } } label: {
             Label(title, systemImage: symbol)
                 .labelStyle(.titleAndIcon)
                 .font(.body.weight(selected ? .semibold : .medium))
@@ -212,7 +250,7 @@ struct ContentView: View {
                    searching: searching, active: sessions.active[row.process.id] != nil,
                    toggle: {
                        if !expanded.insert(row.id).inserted { expanded.remove(row.id) }
-                   }, select: { selected = row.process })
+                   }, select: { select(row.process) })
     }
 
     @ViewBuilder private var sessionList: some View {
@@ -230,7 +268,7 @@ struct ContentView: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 1) {
                     ForEach(sessions.active.values.sorted { $0.id.pid < $1.id.pid }) { session in
-                        ProcessRow(process: session.process, active: true, select: { selected = session.process })
+                        ProcessRow(process: session.process, active: true, select: { select(session.process) })
                     }
                 }
                 .padding(.horizontal, 8)
@@ -255,6 +293,35 @@ extension ScrollView {
         scrollBounceBehavior(.basedOnSize)
             .frame(maxHeight: limit)
             .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+private struct PanelSurface<Footer: View>: ViewModifier, Animatable {
+    @Environment(\.displayScale) private var displayScale
+    var height: CGFloat
+    let reservedHeight: CGFloat
+    let footer: Footer
+
+    nonisolated var animatableData: CGFloat {
+        get { height }
+        set { height = newValue }
+    }
+
+    func body(content: Content) -> some View {
+        let visible = (height * displayScale).rounded(.up) / displayScale
+        let reserved = (reservedHeight * displayScale).rounded(.up) / displayScale
+        VStack(spacing: 0) {
+            content
+                .frame(height: visible > 0 ? visible : nil, alignment: .top)
+                .clipped()
+            Divider()
+            footer
+        }
+        .frame(width: 400)
+        .fixedSize(horizontal: false, vertical: true)
+        .modifier(PanelGlass())
+        // Transparent space outside the glass keeps AppKit out of the per-frame layout loop.
+        .padding(.bottom, max(0, reserved - visible))
     }
 }
 

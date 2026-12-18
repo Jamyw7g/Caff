@@ -78,7 +78,9 @@ private final class MenuPanel: NSPanel {
                     guard let self, isOpen, self.presentationID == presentationID else { return }
                     position(size)
                 }
-            })
+            }
+            // Keep the header anchored while the window adopts the new height on the next turn.
+            .frame(minHeight: 0, maxHeight: .infinity, alignment: .top))
         host.sizingOptions = [.intrinsicContentSize]
         contentView = host
     }

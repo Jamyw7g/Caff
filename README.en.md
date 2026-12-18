@@ -8,7 +8,7 @@ Caff is a macOS menu bar app that keeps your Mac awake while a process is runnin
 
 1. Launch Caff and click the coffee cup in the menu bar. Caff runs without a Dock icon.
 2. In **Processes**, select an app or process. For the backup example, search for `rsync`.
-3. Select **Prevent idle system sleep**, choose **Until process exits**, and click **Start session**. You can also choose 15 minutes, 1 hour, or a custom duration in seconds. If the process exits before the timer expires, its session ends early.
+3. Select **Prevent idle system sleep**, choose **Until process exits**, and click **Start session**. You can also choose 15 minutes, 1 hour, or enter a positive whole number of minutes. If the process exits before the timer expires, its session ends early.
 4. The menu bar icon changes to a lightning bolt while a session is active. Click it to open **Sessions**. To end a session early, select it and click **Stop session**. When the last session ends, the coffee cup returns and the menu bar icon opens **Processes** again.
 
 ## Finding a process
