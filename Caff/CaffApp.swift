@@ -91,11 +91,12 @@ private final class MenuPanel: NSPanel {
     }
 
     private func position(_ size: CGSize) {
-        guard let icon = iconFrame, let screen = item.button?.window?.screen,
+        guard let icon = iconFrame, let statusWindow = item.button?.window, let screen = statusWindow.screen,
               size.width > 0, size.height > 0 else { return }
         let bounds = screen.visibleFrame.insetBy(dx: 6, dy: 0)
         let x = min(max(icon.midX - size.width / 2, bounds.minX), bounds.maxX - size.width)
-        let origin = NSPoint(x: x.rounded(), y: icon.minY - 4 - size.height)
+        // The button changes height when the cup becomes a chevron. Keep a 2 pt gap below the menu bar.
+        let origin = NSPoint(x: x.rounded(), y: statusWindow.frame.minY - 2 - size.height)
         let target = NSRect(origin: origin, size: size).integral
         if frame != target {
             // AppKit moves the window's bottom edge before resizing its content view.
